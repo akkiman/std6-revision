@@ -982,7 +982,7 @@ function vibeHome(){
 
 
 /* ===== cloud save add-on: email one-time code login, per-profile progress sync ===== */
-const CLOUD={url:'',key:''};   // set these two values to switch cloud save on
+const CLOUD={url:'https://yrupgbqtxixtdjldngpd.supabase.co',key:'sb_publishable_zPYC39DnXFTC_1cQBdMrJA_NmWla5SL'};   // set these two values to switch cloud save on
 (function(){
   if(!CLOUD.url||!CLOUD.key) return;
   const K1='std6rev1',K2='std6vibe',KT='std6ts',KP='std6prof',KS='std6sb';
@@ -996,7 +996,7 @@ const CLOUD={url:'',key:''};   // set these two values to switch cloud save on
   const hasLocal=()=>{ try{ const o=JSON.parse(lsGet(K1)||'null'); return !!(o&&o.s&&Object.keys(o.s).length); }catch(e){return false;} };
   const api=async(path,opt,auth)=>{
     const h=Object.assign({apikey:CLOUD.key,'Content-Type':'application/json'},(opt&&opt.headers)||{});
-    if(auth&&sess) h.Authorization='Bearer '+sess.access_token; else h.Authorization='Bearer '+CLOUD.key;
+    if(auth&&sess) h.Authorization='Bearer '+sess.access_token; else if(!/^sb_/.test(CLOUD.key)) h.Authorization='Bearer '+CLOUD.key;
     const r=await fetch(CLOUD.url.replace(/\/$/,'')+path,Object.assign({},opt,{headers:h}));
     let j=null; try{ j=await r.json(); }catch(e){}
     if(!r.ok) throw new Error((j&&(j.msg||j.error_description||j.message||j.error))||('HTTP '+r.status));
