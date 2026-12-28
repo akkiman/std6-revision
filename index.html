@@ -210,6 +210,8 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--bronze);outline
 [data-vibe="salish"] .card{border-radius:20px;box-shadow:0 0 0 2px #F6C6E0,0 8px 20px -12px #FF2E9A}
 [data-vibe="salish"] .btn{border-radius:99px}
 [data-vibe="salish"] .vibe .chip{border-radius:99px;background:#FFE3F2}
+[data-bg] body{background:linear-gradient(color-mix(in srgb,var(--bg) 76%,transparent),color-mix(in srgb,var(--bg) 76%,transparent)),var(--bgimg) center/cover fixed no-repeat !important}
+.bgrow{margin-top:10px}.bgrow .muted{margin-top:6px}
 </style>
 </head>
 <body>
@@ -947,17 +949,42 @@ const VIBES={
   salish:{name:'Creator',fan:'favourite video or series',levels:['First upload','Vlog regular','Challenge champ','Collab queen','Sold-out launch','Creator of the year'],cleared:'Videos uploaded',line:'Every correct answer is a clip in the bag. Keep filming.'}
 };
 const VFRAC=[0,.03,.1,.25,.5,.8];
-let vibe={v:'none',fan:''};
-try{ const r=JSON.parse(localStorage.getItem('std6vibe')||'null'); if(r&&VIBES[r.v]) vibe={v:r.v,fan:String(r.fan||'').slice(0,40)}; }catch(e){}
-const saveVibe=()=>{ try{ localStorage.setItem('std6vibe',JSON.stringify(vibe)); }catch(e){} };
-const applyVibe=()=>{ const r=document.documentElement; if(vibe.v==='none') r.removeAttribute('data-vibe'); else r.setAttribute('data-vibe',vibe.v); };
+let vibe={v:'none',fan:'',bg:''};
+try{ const r=JSON.parse(localStorage.getItem('std6vibe')||'null'); if(r&&VIBES[r.v]) vibe={v:r.v,fan:String(r.fan||'').slice(0,40),bg:(typeof r.bg==='string'&&r.bg.indexOf('data:image/')===0)?r.bg:''}; }catch(e){}
+const saveVibe=()=>{ try{ localStorage.setItem('std6vibe',JSON.stringify(vibe)); return true; }catch(e){ return false; } };
+const applyVibe=()=>{ const r=document.documentElement; if(vibe.bg){ r.style.setProperty('--bgimg','url("'+vibe.bg+'")'); r.setAttribute('data-bg','1'); } else { r.style.removeProperty('--bgimg'); r.removeAttribute('data-bg'); } if(vibe.v==='none') r.removeAttribute('data-vibe'); else r.setAttribute('data-vibe',vibe.v); };
 applyVibe();
+
+function bgRow(){
+  const inp=el('input',{type:'file',accept:'image/*',style:'display:none','aria-label':'Choose a background picture'});
+  const note=el('div',{class:'muted',role:'status'},vibe.bg?'Your picture is saved to your profile.':'Add your own background picture (a poster, a band, a favourite photo).');
+  inp.onchange=()=>{
+    const f=inp.files&&inp.files[0]; if(!f) return;
+    if(!/^image\//.test(f.type)){ note.textContent='Please choose a picture file.'; return; }
+    const img=new Image(), url=URL.createObjectURL(f);
+    img.onload=()=>{
+      const M=900, s=Math.min(1,M/Math.max(img.width,img.height)), c=document.createElement('canvas');
+      c.width=Math.max(1,Math.round(img.width*s)); c.height=Math.max(1,Math.round(img.height*s));
+      c.getContext('2d').drawImage(img,0,0,c.width,c.height); URL.revokeObjectURL(url);
+      let q=.7, d=c.toDataURL('image/jpeg',q); while(d.length>180000&&q>.3){ q-=.1; d=c.toDataURL('image/jpeg',q); }
+      const prev=vibe.bg; vibe.bg=d;
+      if(!saveVibe()){ vibe.bg=prev; note.textContent='That picture is too big to save on this device. Try a smaller one.'; return; }
+      applyVibe(); render();
+    };
+    img.onerror=()=>{ URL.revokeObjectURL(url); note.textContent='Could not read that picture. Try a JPG or PNG.'; };
+    img.src=url;
+  };
+  const row=el('div',{class:'row'},el('button',{type:'button',class:'btn small ghost',onclick:()=>inp.click()},vibe.bg?'Change background':'Add my background'));
+  if(vibe.bg) row.append(el('button',{type:'button',class:'btn small ghost',onclick:()=>{vibe.bg='';saveVibe();applyVibe();render();}},'Remove'));
+  return el('div',{class:'bgrow'},row,note,inp);
+}
 function vibeHome(){
   if(nav.view!=='home') return;
   const main=$('homeMain'); if(!main) return;
   const box=el('div',{class:'sec vibe'});
   box.append(el('h2',{},'Pick your stage'),
-    el('div',{class:'row'},['none','kpop','rock','salish'].map(k=>el('button',{type:'button',class:'btn small'+(vibe.v===k?'':' ghost'),onclick:()=>{vibe.v=k;saveVibe();applyVibe();render();}},VIBES[k].name))));
+    el('div',{class:'row'},['none','kpop','rock','salish'].map(k=>el('button',{type:'button',class:'btn small'+(vibe.v===k?'':' ghost'),onclick:()=>{vibe.v=k;saveVibe();applyVibe();render();}},VIBES[k].name))),
+    bgRow());
   if(vibe.v!=='none'){
     const V=VIBES[vibe.v], tot=ALL.length, m=mastered(ALL);
     const th=VFRAC.map(f=>Math.round(f*tot));
@@ -981,7 +1008,7 @@ function vibeHome(){
 (function(){ const _r=render; render=function(){ _r(); try{ vibeHome(); }catch(e){} }; })();
 
 
-/* ===== cloud save add-on: email one-time code login, per-profile progress sync ===== */
+/* ===== cloud save add-on: login gate (email + one-time code), profiles, auto sync ===== */
 const CLOUD={url:'https://yrupgbqtxixtdjldngpd.supabase.co',key:'sb_publishable_zPYC39DnXFTC_1cQBdMrJA_NmWla5SL'};   // set these two values to switch cloud save on
 (function(){
   if(!CLOUD.url||!CLOUD.key) return;
@@ -989,9 +1016,10 @@ const CLOUD={url:'https://yrupgbqtxixtdjldngpd.supabase.co',key:'sb_publishable_
   const rawSet=Storage.prototype.setItem;
   const lsGet=k=>{ try{return localStorage.getItem(k);}catch(e){return null;} };
   const lsSet=(k,v)=>{ try{rawSet.call(localStorage,k,v);}catch(e){} };
+  const lsDel=k=>{ try{localStorage.removeItem(k);}catch(e){} };
   let sess=null; try{ sess=JSON.parse(lsGet(KS)||'null'); }catch(e){}
-  let prof=lsGet(KP)||'Me';
-  let remote={}; let msg=''; let step='email'; let email=''; let busy=false; let timer=null; let online=false;
+  let prof=lsGet(KP)||'';
+  let remote={}, msg='', step='email', email='', busy=false, timer=null, gateOn=!sess||!prof, ready=false;
   const nowIso=()=>new Date().toISOString();
   const hasLocal=()=>{ try{ const o=JSON.parse(lsGet(K1)||'null'); return !!(o&&o.s&&Object.keys(o.s).length); }catch(e){return false;} };
   const api=async(path,opt,auth)=>{
@@ -999,81 +1027,132 @@ const CLOUD={url:'https://yrupgbqtxixtdjldngpd.supabase.co',key:'sb_publishable_
     if(auth&&sess) h.Authorization='Bearer '+sess.access_token; else if(!/^sb_/.test(CLOUD.key)) h.Authorization='Bearer '+CLOUD.key;
     const r=await fetch(CLOUD.url.replace(/\/$/,'')+path,Object.assign({},opt,{headers:h}));
     let j=null; try{ j=await r.json(); }catch(e){}
-    if(!r.ok) throw new Error((j&&(j.msg||j.error_description||j.message||j.error))||('HTTP '+r.status));
+    if(!r.ok){ const er=new Error((j&&(j.msg||j.error_description||j.message||j.error))||('HTTP '+r.status)); er.status=r.status; throw er; }
     return j;
   };
   const saveSess=j=>{ sess={access_token:j.access_token,refresh_token:j.refresh_token,expires_at:Math.floor(Date.now()/1000)+(j.expires_in||3600),email:(j.user&&j.user.email)||email,uid:j.user&&j.user.id}; lsSet(KS,JSON.stringify(sess)); };
   const refresh=async()=>{ if(!sess) return false; if(sess.expires_at-60>Date.now()/1000) return true;
-    try{ const j=await api('/auth/v1/token?grant_type=refresh_token',{method:'POST',body:JSON.stringify({refresh_token:sess.refresh_token})},false); j.user=j.user||{email:sess.email,id:sess.uid}; saveSess(j); return true; }catch(e){ sess=null; try{localStorage.removeItem(KS);}catch(_){} return false; } };
+    try{ const j=await api('/auth/v1/token?grant_type=refresh_token',{method:'POST',body:JSON.stringify({refresh_token:sess.refresh_token})},false); j.user=j.user||{email:sess.email,id:sess.uid}; saveSess(j); return true; }
+    catch(e){ if(e.status&&e.status>=400&&e.status<500){ sess=null; lsDel(KS); return false; } return true; } };
   const fetchAll=async()=>{ const rows=await api('/rest/v1/progress?select=profile,store,vibe,updated_at',{method:'GET'},true); remote={}; rows.forEach(r=>remote[r.profile]=r); };
   const push=async()=>{
-    if(!sess||!(await refresh())) return;
+    if(!sess||!prof||!(await refresh())) return;
     const body=[{profile:prof,store:JSON.parse(lsGet(K1)||'{}'),vibe:JSON.parse(lsGet(K2)||'null'),updated_at:lsGet(KT)||nowIso()}];
     await api('/rest/v1/progress?on_conflict=user_id,profile',{method:'POST',headers:{Prefer:'resolution=merge-duplicates,return=minimal'},body:JSON.stringify(body)},true);
-    remote[prof]=body[0]; online=true;
+    remote[prof]=body[0];
   };
-  const schedule=()=>{ if(!sess) return; clearTimeout(timer); timer=setTimeout(()=>{ push().then(()=>{msg='Saved to your account.';ui();}).catch(e=>{msg='Could not save yet: '+e.message;ui();}); },1500); };
-  Storage.prototype.setItem=function(k,v){ rawSet.call(this,k,v); if(this===localStorage&&(k===K1||k===K2)){ rawSet.call(localStorage,KT,nowIso()); schedule(); } };
-  const adopt=row=>{ lsSet(K1,JSON.stringify(row.store||{})); if(row.vibe) lsSet(K2,JSON.stringify(row.vibe)); lsSet(KT,row.updated_at); };
-  const boot=async()=>{
-    if(!sess||!(await refresh())) return;
+  const schedule=()=>{ if(!sess||!prof) return; clearTimeout(timer); timer=setTimeout(()=>{ push().then(()=>{msg='Saved.';bar();}).catch(e=>{msg='Not saved yet: '+e.message;bar();}); },1200); };
+  Storage.prototype.setItem=function(k,v){ rawSet.call(this,k,v); if(this===localStorage&&(k===K1||k===K2)&&sess&&prof){ rawSet.call(localStorage,KT,nowIso()); schedule(); } };
+  const adopt=row=>{ lsSet(K1,JSON.stringify(row.store||{})); if(row.vibe) lsSet(K2,JSON.stringify(row.vibe)); else lsDel(K2); lsSet(KT,row.updated_at); };
+  const clearLocal=()=>{ lsDel(K1); lsDel(K2); lsDel(KT); lsDel('std6rev1_bak'); };
+  const reload=()=>{ sessionStorage.setItem('std6pulled','1'); location.reload(); };
+
+  // ---- profile choice (after login)
+  const choose=async(name,isNew)=>{
+    busy=true; gate();
     try{
-      await fetchAll(); online=true;
-      const row=remote[prof], lts=lsGet(KT);
-      if(!row){ if(hasLocal()) await push(); }
-      else if(!hasLocal()||(!lts||row.updated_at>lts)){
-        if(row.updated_at!==lts && !sessionStorage.getItem('std6pulled')){ sessionStorage.setItem('std6pulled','1'); adopt(row); location.reload(); return; }
-      } else if(lts>row.updated_at) await push();
-      msg='Signed in. Progress is saved to your account.';
-    }catch(e){ msg='Cloud save is not reachable right now. Progress is still kept on this device.'; }
-    ui();
+      if(prof&&prof!==name){ try{ await push(); }catch(e){} }
+      const firstEver=isNew&&Object.keys(remote).length===0&&hasLocal();
+      prof=name; lsSet(KP,name);
+      const row=remote[name];
+      if(row){ adopt(row); }
+      else if(firstEver){ lsSet(KT,nowIso()); await push(); }
+      else { clearLocal(); lsSet(KT,nowIso()); await push(); }
+      busy=false; gateOn=false; reload();
+    }catch(e){ busy=false; msg='Could not continue: '+e.message; gate(); }
   };
-  const switchTo=async name=>{
-    busy=true; ui();
-    try{ await push(); await fetchAll(); }catch(e){}
-    lsSet(KP,name);
-    const row=remote[name];
-    if(row) adopt(row); else { try{localStorage.removeItem(K1); localStorage.removeItem(K2); localStorage.removeItem(KT);}catch(e){} }
-    sessionStorage.setItem('std6pulled','1'); location.reload();
+  const afterAuth=async()=>{
+    busy=true; msg=''; gate();
+    try{
+      await fetchAll();
+      const names=Object.keys(remote);
+      if(prof&&names.includes(prof)){ await syncActive(); gateOn=false; }
+      else if(names.length===1){ await choose(names[0],false); return; }
+      else if(names.length===0){ await choose('Me',true); return; }
+      else { step='profile'; gateOn=true; }
+    }catch(e){ msg='Could not reach your account: '+e.message; step='email'; }
+    busy=false; gate(); bar();
   };
-  const sendCode=async()=>{ busy=true; msg=''; ui();
-    try{ await api('/auth/v1/otp',{method:'POST',body:JSON.stringify({email:email,create_user:true})},false); step='code'; msg='We sent a code to '+email+'. Enter it below.'; }
+  const syncActive=async()=>{
+    const row=remote[prof], lts=lsGet(KT);
+    if(!row){ if(hasLocal()) await push(); return; }
+    if(!hasLocal()||!lts||row.updated_at>lts){
+      if(row.updated_at!==lts&&!sessionStorage.getItem('std6pulled')){ adopt(row); reload(); return; }
+    } else if(lts>row.updated_at) await push();
+  };
+  const boot=async()=>{
+    if(!sess){ gateOn=true; gate(); return; }
+    if(!(await refresh())){ gateOn=true; step='email'; gate(); return; }
+    try{ await fetchAll(); }catch(e){ if(e.status===401||e.status===403){ sess=null; lsDel(KS); gateOn=true; step='email'; gate(); return; } msg='Offline: progress is kept on this device.'; gateOn=!prof; if(gateOn){ step='email'; msg='You are offline. Connect to sign in.'; } gate(); bar(); return; }
+    const names=Object.keys(remote);
+    if(prof&&names.includes(prof)){ try{ await syncActive(); }catch(e){} gateOn=false; sessionStorage.removeItem('std6pulled'); msg='Signed in.'; }
+    else if(prof&&!names.length&&hasLocal()){ try{ await push(); }catch(e){} gateOn=false; }
+    else if(names.length===1){ await choose(names[0],false); return; }
+    else if(names.length===0){ await choose('Me',true); return; }
+    else { step='profile'; gateOn=true; }
+    ready=true; gate(); bar();
+  };
+
+  // ---- auth steps
+  const sendCode=async()=>{ busy=true; msg=''; gate();
+    try{ await api('/auth/v1/otp',{method:'POST',body:JSON.stringify({email:email,create_user:true})},false); step='code'; msg='We emailed a code to '+email+'.'; }
     catch(e){ msg='Could not send the code: '+e.message; }
-    busy=false; ui(); };
-  const verify=async code=>{ busy=true; msg=''; ui();
-    try{ const j=await api('/auth/v1/verify',{method:'POST',body:JSON.stringify({type:'email',email:email,token:code.trim()})},false); saveSess(j); step='email'; await boot(); }
+    busy=false; gate(); };
+  const verify=async code=>{ busy=true; msg=''; gate();
+    try{ const j=await api('/auth/v1/verify',{method:'POST',body:JSON.stringify({type:'email',email:email,token:code.trim()})},false); saveSess(j); step='email'; await afterAuth(); return; }
     catch(e){ msg='That code did not work: '+e.message; }
-    busy=false; ui(); };
-  const signOut=()=>{ sess=null; remote={}; online=false; try{localStorage.removeItem(KS);}catch(e){} msg='Signed out. Progress stays on this device.'; ui(); };
-  function ui(){ try{ render(); }catch(e){} }
-  function cloudHome(){
-    if(nav.view!=='home') return; const main=$('homeMain'); if(!main) return;
-    const box=el('div',{class:'sec vibe cloud'});
-    box.append(el('h2',{},'Save progress to your account'));
-    if(!sess){
-      box.append(el('div',{class:'muted'},'Sign in with a parent email to keep progress on every device. We email a one-time code. No password.'));
-      if(step==='email'){
-        const inp=el('input',{class:'search',type:'email',autocomplete:'email',placeholder:'parent@gmail.com',value:email,'aria-label':'Email'});
-        inp.oninput=()=>{email=inp.value.trim();};
-        box.append(inp,el('div',{class:'row'},el('button',{type:'button',class:'btn small',disabled:busy,onclick:()=>{ if(/^\S+@\S+\.\S+$/.test(email)) sendCode(); else {msg='Enter a valid email.';ui();} }},busy?'Sending...':'Send code')));
-      } else {
-        const inp=el('input',{class:'search',type:'text',inputmode:'numeric',autocomplete:'one-time-code',maxlength:'10',placeholder:'Code from the email','aria-label':'Code'});
-        box.append(inp,el('div',{class:'row'},el('button',{type:'button',class:'btn small',disabled:busy,onclick:()=>{ if(inp.value.trim()) verify(inp.value); }},busy?'Checking...':'Verify'),
-          el('button',{type:'button',class:'btn small ghost',onclick:()=>{step='email';msg='';ui();}},'Use another email')));
-      }
+    busy=false; gate(); };
+  const signOut=()=>{ sess=null; remote={}; prof=''; lsDel(KS); lsDel(KP); clearLocal(); location.reload(); };
+  const switchProfile=async()=>{ try{ await push(); await fetchAll(); }catch(e){} step='profile'; gateOn=true; gate(); };
+
+  // ---- UI
+  let ov=null;
+  function gate(){
+    if(!gateOn){ if(ov){ ov.remove(); ov=null; } return; }
+    if(!ov){ ov=document.createElement('div'); ov.className='cloudgate'; document.body.append(ov); }
+    ov.replaceChildren();
+    const card=el('div',{class:'cg-card'});
+    card.append(el('h1',{},'Std 6 Revision'));
+    if(step==='email'){
+      card.append(el('p',{},'Sign in with your school email. We send a one-time code to that inbox. Your progress and your chosen look are saved to your account and follow you to every device.'));
+      const inp=el('input',{type:'email',autocomplete:'email',placeholder:'your school email',value:email,'aria-label':'Email'});
+      inp.oninput=()=>{email=inp.value.trim();};
+      inp.onkeydown=e=>{ if(e.key==='Enter') go(); };
+      const go=()=>{ if(/^\S+@\S+\.\S+$/.test(email)) sendCode(); else { msg='Enter a valid email address.'; gate(); } };
+      card.append(inp,el('button',{type:'button',class:'btn',disabled:busy,onclick:go},busy?'Sending...':'Send my code'));
+    } else if(step==='code'){
+      card.append(el('p',{},'Enter the code from your email.'));
+      const inp=el('input',{type:'text',inputmode:'numeric',autocomplete:'one-time-code',maxlength:'10',placeholder:'Code','aria-label':'Code'});
+      const go=()=>{ if(inp.value.trim()) verify(inp.value); };
+      inp.onkeydown=e=>{ if(e.key==='Enter') go(); };
+      card.append(inp,el('button',{type:'button',class:'btn',disabled:busy,onclick:go},busy?'Checking...':'Sign in'),
+        el('button',{type:'button',class:'btn ghost',onclick:()=>{step='email';msg='';gate();}},'Use another email'));
+      setTimeout(()=>inp.focus(),50);
     } else {
-      box.append(el('div',{class:'muted'},'Signed in as '+sess.email+'.'));
-      const names=Array.from(new Set([prof].concat(Object.keys(remote))));
-      box.append(el('div',{class:'muted'},'Who is studying?'),el('div',{class:'row'},names.map(n=>el('button',{type:'button',class:'btn small'+(n===prof?'':' ghost'),disabled:busy,onclick:()=>{ if(n!==prof) switchTo(n); }},n))));
-      const ni=el('input',{class:'search',type:'text',maxlength:'20',placeholder:'Add a nickname (no surnames)','aria-label':'New profile nickname'});
-      box.append(ni,el('div',{class:'row'},el('button',{type:'button',class:'btn small ghost',disabled:busy,onclick:()=>{ const n=ni.value.trim().slice(0,20); if(n&&!names.includes(n)) switchTo(n); }},'Add profile'),
-        el('button',{type:'button',class:'btn small ghost',disabled:busy,onclick:()=>{ push().then(()=>{msg='Saved to your account.';ui();}).catch(e=>{msg='Could not save: '+e.message;ui();}); }},'Save now'),
-        el('button',{type:'button',class:'btn small ghost',onclick:signOut},'Sign out')));
+      const names=Object.keys(remote);
+      card.append(el('p',{},names.length?'Who is studying?':'Welcome! Type a nickname for the learner (first name only).'));
+      if(names.length) card.append(el('div',{class:'cg-row'},names.map(n=>el('button',{type:'button',class:'btn'+(n===prof?'':' ghost'),disabled:busy,onclick:()=>choose(n,false)},n))));
+      const ni=el('input',{type:'text',maxlength:'20',placeholder:names.length?'Or add a new learner':'Nickname','aria-label':'Nickname'});
+      const add=()=>{ const n=ni.value.trim().slice(0,20); if(!n){ msg='Type a nickname first.'; gate(); return; } if(names.includes(n)){ choose(n,false); return; } choose(n,true); };
+      ni.onkeydown=e=>{ if(e.key==='Enter') add(); };
+      card.append(ni,el('button',{type:'button',class:'btn',disabled:busy,onclick:add},names.length?'Add and start':'Start'));
     }
-    if(msg) box.append(el('div',{class:'muted',role:'status'},msg));
-    main.prepend(box);
+    if(msg) card.append(el('p',{class:'cg-msg',role:'status'},msg));
+    card.append(el('p',{class:'cg-fine'},'Only your progress and your chosen look are stored.'));
+    ov.append(card);
   }
-  const _r2=render; render=function(){ _r2(); try{ cloudHome(); }catch(e){} };
+  function bar(){
+    let b=document.getElementById('cloudbar');
+    if(!sess||!prof||gateOn){ if(b) b.remove(); return; }
+    if(!b){ b=document.createElement('div'); b.id='cloudbar'; b.className='cloudbar'; document.body.prepend(b); }
+    b.replaceChildren(el('span',{},(sess.email||prof)+' \u00b7 '+(msg&&/not saved|offline|could not/i.test(msg)?msg:'saved to account')),
+      ...(Object.keys(remote).length>1?[el('button',{type:'button',class:'btn small ghost',onclick:switchProfile},'Switch')]:[]),
+      el('button',{type:'button',class:'btn small ghost',onclick:signOut},'Sign out'));
+  }
+  const css=document.createElement('style');
+  css.textContent='.cloudgate{position:fixed;inset:0;z-index:9999;background:var(--bg,#fff);display:flex;align-items:center;justify-content:center;padding:20px;overflow:auto}.cg-card{width:100%;max-width:380px;display:flex;flex-direction:column;gap:12px;color:var(--ink,#111)}.cg-card h1{margin:0 0 4px;font-size:1.8rem}.cg-card p{margin:0;color:var(--muted,#555);line-height:1.45}.cg-card input{font:inherit;padding:12px 14px;border:2px solid var(--line,#ccc);border-radius:10px;background:var(--surface,#fff);color:var(--ink,#111)}.cg-card .btn{width:100%}.cg-row{display:flex;flex-wrap:wrap;gap:8px}.cg-row .btn{width:auto;flex:1 1 40%}.cg-msg{color:var(--mark,#b00)!important;font-weight:600}.cg-fine{font-size:.85rem}.cloudbar{display:flex;gap:8px;align-items:center;justify-content:flex-end;flex-wrap:wrap;padding:6px 12px;font-size:.85rem;color:var(--muted,#555)}';
+  document.head.append(css);
+  gate();   // lock the app straight away until we know the user is signed in
   boot();
 })();
 
